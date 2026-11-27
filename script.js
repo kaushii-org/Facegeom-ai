@@ -217,3 +217,659 @@ async function initializeFaceMesh() {
 async function startCamera() {
   try {
     if(cameraRunning) return;
+
+    setStatus("STARTING CAMERA...");
+    await initializeFaceMesh();
+
+    if(!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("Camera access requires HTTPS or localhost.");
+    }
+
+    cameraStream=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:"user"},
+      audio:false
+    });
+
+    video.srcObject=cameraStream;
+    await video.play();
+
+    currentMode="camera";
+    cameraRunning=true;
+    processing=false;
+    scanButton.disabled=false;
+
+    if(placeholder) placeholder.style.display="none";
+
+    setStatus("CAMERA ACTIVE");
+    setScanFeedback("Camera ready. Position your face in the frame.",0);
+
+    async function cameraLoop() {
+      if(!cameraRunning) return;
+
+      if(!processing&&video.readyState>=2) {
+        processing=true;
+
+        try {
+          await faceMesh.send({image:video});
+        } catch(err) {
+          processing=false;
+          console.error(err);
+          setStatus("ANALYSIS ERROR");
+        }
+      }
+
+      requestAnimationFrame(cameraLoop);
+    }
+
+    requestAnimationFrame(cameraLoop);
+
+  } catch(err) {
+    console.error(err);
+    setStatus("CAMERA ERROR");
+    alert(err.message||"Could not start the camera.");
+    stopCamera();
+  }
+}
+
+function stopCamera() {
+  cancelScan();
+  cameraRunning=false;
+  processing=false;
+
+  if(cameraStream) {
+    cameraStream.getTracks().forEach(t=>t.stop());
+    cameraStream=null;
+  }
+
+  if(video) {
+    video.pause();
+    video.srcObject=null;
+  }
+
+  scanButton.disabled=true;
+
+  if(currentMode==="camera") {
+    currentMode="idle";
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    resizeCanvas(1,1);
+    resetMetrics();
+
+    if(placeholder) placeholder.style.display="flex";
+
+    setStatus("SYSTEM READY");
+    setScanFeedback("Start the camera to begin.",0);
+  }
+}
+
+async function analyzePhoto(file) {
+  if(!file||!file.type.startsWith("image/")) {
+    alert("Please choose a valid image file.");
+    return;
+  }
+
+  try {
+    stopCamera();
+    await initializeFaceMesh();
+
+    if(photoObjectUrl) URL.revokeObjectURL(photoObjectUrl);
+
+    photoObjectUrl=URL.createObjectURL(file);
+    const image=new Image();
+
+    image.onload=async()=>{
+      currentMode="photo";
+      processing=true;
+
+      if(placeholder) placeholder.style.display="none";
+
+      setStatus("ANALYZING PHOTO...");
+
+      try {
+        await faceMesh.send({image});
+        processing=false;
+        setStatus("PHOTO ANALYSIS COMPLETE");
+      } catch(err) {
+        processing=false;
+        console.error(err);
+        setStatus("PHOTO ANALYSIS ERROR");
+        alert("Could not analyze this photo. Try another image.");
+      }
+    };
+
+    image.onerror=()=>{
+      setStatus("IMAGE ERROR");
+      alert("The selected image could not be opened.");
+    };
+
+    image.src=photoObjectUrl;
+
+  } catch(err) {
+    console.error(err);
+    setStatus("SYSTEM ERROR");
+    alert(err.message||"Could not initialize facial analysis.");
+  }
+}
+
+function setScanFeedback(message,percent) {
+  setMetric("scanCountdown",message);
+  setMetric("scanPercent",Math.round(percent)+"%");
+
+  const bar=$("scanProgress");
+  if(bar) bar.style.width=percent+"%";
+}
+
+function startFinalScan() {
+  if(!cameraRunning||currentMode!=="camera") {
+    alert("Please start the camera before scanning.");
+    return;
+  }
+
+  cancelScan();
+  scanFrames=[];
+  scanActive=true;
+  scanStartTime=Date.now();
+
+  $("finalReport").classList.remove("visible");
+  $("finalReport").setAttribute("aria-hidden","true");
+
+  scanButton.disabled=true;
+  scanButton.textContent="SCANNING...";
+  setStatus("SCAN IN PROGRESS");
+
+  function updateScan() {
+    if(!scanActive) return;
+
+    const elapsed=(Date.now()-scanStartTime)/1000;
+    const remaining=Math.max(0,5-elapsed);
+
+    setScanFeedback(
+      "Scanning face... "+remaining.toFixed(1)+" seconds remaining",
+      Math.min(100,elapsed/5*100)
+    );
+
+    if(elapsed>=5) {
+      finishFinalScan();
+    } else {
+      scanAnimation=requestAnimationFrame(updateScan);
+    }
+  }
+
+  updateScan();
+}
+
+function cancelScan() {
+  scanActive=false;
+
+  if(scanAnimation!==null) {
+    cancelAnimationFrame(scanAnimation);
+    scanAnimation=null;
+  }
+
+  if(scanButton) {
+    scanButton.disabled=!cameraRunning;
+    scanButton.textContent="START 5-SECOND SCAN";
+  }
+}
+
+function averageLandmarks(frames) {
+  if(!frames.length) return null;
+
+  const count=frames[0].points.length;
+  const output=[];
+
+  for(let i=0;i<count;i++) {
+    output.push({
+      x:average(frames.map(f=>f.points[i].x)),
+      y:average(frames.map(f=>f.points[i].y)),
+      z:average(frames.map(f=>f.points[i].z))
+    });
+  }
+
+  return output;
+}
+
+function finishFinalScan() {
+  scanActive=false;
+
+  if(scanAnimation!==null) {
+    cancelAnimationFrame(scanAnimation);
+    scanAnimation=null;
+  }
+
+  scanButton.disabled=false;
+  scanButton.textContent="START 5-SECOND SCAN";
+
+  const count=scanFrames.length;
+
+  if(count<10) {
+    setStatus("SCAN INCOMPLETE");
+    setScanFeedback(
+      "Not enough stable face frames. Face the camera directly and try again.",
+      100
+    );
+
+    setMetric("reportStatus","Scan incomplete — not enough stable frames were collected.");
+    openReport();
+
+    $("reportTitle").textContent="Scan incomplete";
+    $("faceShapeSummary").textContent="Please face the camera directly and try again.";
+    $("finalFaceShape").textContent="Not available";
+    return;
+  }
+
+  const points=averageLandmarks(scanFrames);
+  const result=calculateAnalysis(points);
+
+  if(!result||result.frontalness>.18) {
+    setStatus("SCAN INCOMPLETE");
+    setScanFeedback("Face alignment was not stable. Please scan again.",100);
+
+    setMetric("reportStatus","Scan incomplete — face alignment was not stable.");
+    openReport();
+
+    $("reportTitle").textContent="Scan incomplete";
+    $("faceShapeSummary").textContent="Keep your head straight and try another scan.";
+    $("finalFaceShape").textContent="Not available";
+    return;
+  }
+
+  latestResult=result;
+  showFinalReport(result,count);
+
+  setStatus("ANALYSIS COMPLETE");
+  setScanFeedback("Scan complete. "+count+" stable frames analysed.",100);
+  setMetric("reportStatus","Analysis completed using "+count+" stable frames.");
+
+  openReport();
+}
+
+function estimateFaceShape(r) {
+  if(r.faceRatio>=.88) return "Round / Broad";
+  if(r.faceRatio<=.68) return "Oblong / Long";
+  if(r.jawProportion>=.88) return "Square-like";
+  if(r.jawProportion<=.70) return "Heart / Tapered";
+
+  return "Oval-like";
+}
+
+function getStyleProfile(shape) {
+  const profiles={
+
+    "Round / Broad":{
+      description:"Your measured width-to-height ratio falls in the broader range of this project's face-shape heuristic.",
+      hair:"Height and texture on top; cleaner, tighter sides",
+      hairWhy:"A textured quiff, side-part or moderate pompadour can add vertical structure. Avoid excessive width at the temples if you want a more elongated outline.",
+      grooming:"Short boxed beard or neat stubble",
+      groomingWhy:"A slightly defined beard line can add visual structure. If clean-shaven, keep the cheek and neck areas tidy.",
+      glasses:"Rectangular or softly angular frames",
+      glassesWhy:"Angular frame shapes create contrast with a rounder outline. Frame width should still fit your actual face comfortably.",
+      colours:"Start with navy, charcoal, forest green and off-white",
+      coloursWhy:"These are versatile wardrobe colours, not colours inferred from the camera. Test shades in natural daylight against your skin."
+    },
+
+    "Oblong / Long":{
+      description:"Your measured width-to-height ratio falls in the longer range of this project's face-shape heuristic.",
+      hair:"Moderate side volume with a low-to-medium profile",
+      hairWhy:"A textured crop, classic side-part or fringe can keep the silhouette balanced. Avoid adding excessive height if you prefer a shorter-looking outline.",
+      grooming:"Even stubble or a short, fuller beard",
+      groomingWhy:"Keep beard length balanced rather than creating a long pointed chin. A clean shave can also work.",
+      glasses:"Wayfarer, round or medium-depth frames",
+      glassesWhy:"Frames with a little more vertical depth can visually balance a longer outline. Prioritize fit over trend.",
+      colours:"Try deep blue, olive, burgundy, stone and cream",
+      coloursWhy:"These are adaptable colour options, not a skin-tone diagnosis. Compare them in natural light."
+    },
+
+    "Square-like":{
+      description:"Your estimated jaw-to-cheek proportion falls in the broader-jaw range of this project's heuristic.",
+      hair:"Textured crop, loose side-part or soft fringe",
+      hairWhy:"Texture and a slightly softer outline can complement a defined jaw. You can keep the sides neat without making the cut overly severe.",
+      grooming:"Short stubble or a neatly shaped short beard",
+      groomingWhy:"Keep the beard edges intentional and avoid an overly heavy squared-off outline if you want a softer finish.",
+      glasses:"Round, oval or softly curved frames",
+      glassesWhy:"Curved frames can contrast with angular facial lines. Check bridge and temple fit.",
+      colours:"Try charcoal, muted blue, cream, dark green and earth tones",
+      coloursWhy:"These are flexible wardrobe choices, not colours detected by the scan."
+    },
+
+    "Heart / Tapered":{
+      description:"Your estimated jaw-to-cheek proportion falls in the narrower-jaw range of this project's heuristic.",
+      hair:"Layered texture with controlled height and some side movement",
+      hairWhy:"A textured fringe, medium-length layers or relaxed side-part can help balance the upper and lower outline. Avoid extreme height if you want less emphasis on the forehead.",
+      grooming:"Light stubble or a short beard with balanced chin length",
+      groomingWhy:"A little lower-face definition can be an option. Keep the shape natural rather than making the chin appear excessively pointed.",
+      glasses:"Thin oval, round or subtle aviator-style frames",
+      glassesWhy:"Softer frames can work well with a tapered lower outline. Choose a frame width that sits naturally.",
+      colours:"Try slate, navy, warm neutrals, olive and burgundy",
+      coloursWhy:"These are general palette ideas. Camera lighting cannot accurately identify your undertone."
+    },
+
+    "Oval-like":{
+      description:"Your measured proportions fall within the middle range of this project's face-shape heuristic.",
+      hair:"Versatile options: textured crop, side-part, quiff or medium layers",
+      hairWhy:"This estimate suggests flexibility. Choose based on hair texture, hairline, maintenance and the look you actually want.",
+      grooming:"Clean shave, light stubble or a short shaped beard",
+      groomingWhy:"Several grooming approaches may work. Keep proportions neat and choose the maintenance level you can sustain.",
+      glasses:"Most classic frame shapes; start with rectangular or softly rounded",
+      glassesWhy:"The estimated outline is relatively balanced, so fit and personal style matter more than strict face-shape rules.",
+      colours:"Build around navy, charcoal, cream, olive and muted earth tones",
+      coloursWhy:"These are reliable starting points, not a colour analysis. Test clothing in daylight."
+    }
+  };
+
+  return profiles[shape]||profiles["Oval-like"];
+}
+
+function showFinalReport(r,frameCount) {
+  const shape=estimateFaceShape(r);
+  const style=getStyleProfile(shape);
+
+  setMetric("reportTitle","Your face profile");
+  setMetric("faceShapeSummary",style.description);
+  setMetric("finalFaceShape",shape);
+  setMetric("shapeDescription",style.description);
+  setMetric("finalRatio",r.faceRatio.toFixed(3));
+
+  setMetric("finalSymmetry",r.symmetryScore.toFixed(0)+" / 100");
+  setMetric("finalHarmony",r.harmonyScore.toFixed(0)+" / 100");
+  setMetric("finalWidth",r.faceWidth.toFixed(3));
+  setMetric("finalHeight",r.faceHeight.toFixed(3));
+  setMetric("finalEyeSpacing",r.eyeSpacing.toFixed(3));
+  setMetric("finalJaw",r.jawProportion.toFixed(3));
+
+  setMetric("hairRecommendation",style.hair);
+  setMetric("hairReason",style.hairWhy);
+
+  setMetric("groomingRecommendation",style.grooming);
+  setMetric("groomingReason",style.groomingWhy);
+
+  setMetric("glassesRecommendation",style.glasses);
+  setMetric("glassesReason",style.glassesWhy);
+
+  setMetric("colourRecommendation",style.colours);
+  setMetric("colourReason",style.coloursWhy);
+
+  let observation="The scan averaged "+frameCount+" stable frames. ";
+
+  observation+=r.thirdsDeviation<.12
+    ?"The measured facial thirds were relatively similar in length. "
+    :"The measured facial thirds showed some variation. ";
+
+  observation+=r.symmetryScore>=85
+    ?"Detected mirrored landmark pairs showed relatively low positional differences. "
+    :"Detected mirrored landmark pairs showed measurable positional differences. ";
+
+  observation+="These are observations about 2D image geometry, not facial quality.";
+
+  setMetric("finalObservation",observation);
+
+  chatHistory=[];
+
+  if($("chatMessages")) {
+    $("chatMessages").innerHTML=
+      '<div class="chat-message assistant-message"><strong>FACEGEOM AI</strong><p>Your scan suggests an '+shape+' profile. Ask me about the recommendations or any measurement in this report.</p></div>';
+  }
+}
+
+function openReport() {
+  const overlay=$("finalReport");
+
+  overlay.classList.add("visible");
+  overlay.setAttribute("aria-hidden","false");
+
+  document.body.style.overflow="hidden";
+}
+
+function closeFinalReport() {
+  const overlay=$("finalReport");
+
+  overlay.classList.remove("visible");
+  overlay.setAttribute("aria-hidden","true");
+
+  document.body.style.overflow="";
+}
+
+startButton?.addEventListener("click",startCamera);
+stopButton?.addEventListener("click",stopCamera);
+scanButton?.addEventListener("click",startFinalScan);
+
+rescanButton?.addEventListener("click",()=>{
+  closeFinalReport();
+
+  if(currentMode==="photo") {
+    setScanFeedback("Start the camera to perform another 5-second scan.",0);
+    return;
+  }
+
+  if(!cameraRunning) {
+    startCamera();
+    return;
+  }
+
+  startFinalScan();
+});
+
+imageInput?.addEventListener("change",e=>{
+  const file=e.target.files?.[0];
+  if(file) analyzePhoto(file);
+  e.target.value="";
+});
+
+$("closeReport")?.addEventListener("click",closeFinalReport);
+
+$("finalReport")?.addEventListener("click",e=>{
+  if(e.target===$("finalReport")) closeFinalReport();
+});
+
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape") closeFinalReport();
+});
+
+document.querySelectorAll(".report-tab").forEach(button=>{
+  button.addEventListener("click",()=>{
+    const tab=button.dataset.tab;
+
+    document.querySelectorAll(".report-tab").forEach(b=>{
+      b.classList.toggle("active",b===button);
+    });
+
+    $("overviewTab").classList.toggle("active",tab==="overview");
+    $("assistantTab").classList.toggle("active",tab==="assistant");
+  });
+});
+
+function addChatMessage(message,sender) {
+  const box=document.createElement("div");
+
+  box.className=sender==="user"
+    ?"chat-message user-message"
+    :"chat-message assistant-message";
+
+  const heading=document.createElement("strong");
+  heading.textContent=sender==="user"?"YOU":"FACEGEOM AI";
+
+  const p=document.createElement("p");
+  p.textContent=message;
+
+  box.append(heading,p);
+
+  $("chatMessages").appendChild(box);
+  $("chatMessages").scrollTop=$("chatMessages").scrollHeight;
+
+  return p;
+}
+
+function getChatScanContext() {
+  return {
+    faceShape:$("finalFaceShape").textContent,
+    symmetry:$("finalSymmetry").textContent,
+    harmony:$("finalHarmony").textContent,
+    faceRatio:$("finalRatio").textContent,
+    faceWidth:$("finalWidth").textContent,
+    faceHeight:$("finalHeight").textContent,
+    eyeSpacing:$("finalEyeSpacing").textContent,
+    jawProportion:$("finalJaw").textContent,
+    hairstyle:$("hairRecommendation").textContent,
+    grooming:$("groomingRecommendation").textContent,
+    glasses:$("glassesRecommendation").textContent,
+    clothingColours:$("colourRecommendation").textContent,
+    observations:$("finalObservation").textContent
+  };
+}
+
+async function sendChatMessage(message) {
+  if(!message.trim()) return;
+
+  addChatMessage(message,"user");
+  chatHistory.push({role:"user",content:message});
+
+  $("chatInput").value="";
+  $("chatInput").disabled=true;
+  $("chatSend").disabled=true;
+
+  setMetric("chatStatus","Preparing response...");
+
+  if(!CHAT_API_URL) {
+    addChatMessage(
+      "The chat interface is ready, but the AI service is not connected yet. To enable real answers, this project needs a secure backend endpoint. The API key must stay on the backend, never in this website's JavaScript.",
+      "assistant"
+    );
+
+    chatHistory.pop();
+
+    $("chatInput").disabled=false;
+    $("chatSend").disabled=false;
+
+    setMetric("chatStatus","AI service not connected — backend setup required.");
+    return;
+  }
+
+  let streamedReply="";
+  let responseParagraph=null;
+
+  try {
+    const response=await fetch(CHAT_API_URL,{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        message,
+        context:getChatScanContext(),
+        history:chatHistory.slice(-10)
+      })
+    });
+
+    if(!response.ok) {
+      let errorMessage="AI service returned "+response.status;
+
+      try {
+        const errorData=await response.json();
+        if(errorData?.error) errorMessage=errorData.error;
+      } catch {
+        // Keep the HTTP status message if the server did not return JSON.
+      }
+
+      throw new Error(errorMessage);
+    }
+
+    if(!response.body) {
+      throw new Error("Your browser does not support response streaming.");
+    }
+
+    responseParagraph=addChatMessage("","assistant");
+
+    const reader=response.body.getReader();
+    const decoder=new TextDecoder();
+
+    setMetric("chatStatus","FACEGEOM AI is typing...");
+
+    while(true) {
+      const {value,done}=await reader.read();
+      if(done) break;
+
+      const chunk=decoder.decode(value,{stream:true});
+
+      if(chunk) {
+        streamedReply+=chunk;
+        responseParagraph.textContent=streamedReply;
+
+        const chatBox=$("chatMessages");
+        chatBox.scrollTop=chatBox.scrollHeight;
+      }
+    }
+
+    const finalChunk=decoder.decode();
+
+    if(finalChunk) {
+      streamedReply+=finalChunk;
+      responseParagraph.textContent=streamedReply;
+    }
+
+    streamedReply=streamedReply.trim();
+
+    if(!streamedReply) {
+      responseParagraph.parentElement?.remove();
+      throw new Error("The AI service returned an empty response.");
+    }
+
+    chatHistory.push({
+      role:"assistant",
+      content:streamedReply
+    });
+
+    setMetric("chatStatus","AI assistant connected.");
+
+  } catch(err) {
+    console.error("Chatbot error:",err);
+
+    if(streamedReply.trim()) {
+      chatHistory.push({
+        role:"assistant",
+        content:streamedReply.trim()
+      });
+
+      addChatMessage(
+        "The connection was interrupted. The response above may be incomplete.",
+        "assistant"
+      );
+    } else {
+      addChatMessage(
+        err.message==="Failed to fetch"
+          ? "I couldn't connect to the AI service. Please try again later."
+          : "I couldn't complete that response: "+err.message,
+        "assistant"
+      );
+    }
+
+    setMetric("chatStatus","Connection error.");
+
+  } finally {
+    $("chatInput").disabled=false;
+    $("chatSend").disabled=false;
+    $("chatInput").focus();
+  }
+}
+
+$("chatForm")?.addEventListener("submit",e=>{
+  e.preventDefault();
+
+  const msg=$("chatInput").value.trim();
+
+  if(msg) sendChatMessage(msg);
+});
+
+document.querySelectorAll(".chat-prompt").forEach(button=>{
+  button.addEventListener("click",()=>{
+    sendChatMessage(button.textContent.trim());
+  });
+});
+
+window.addEventListener("beforeunload",()=>{
+  stopCamera();
+
+  if(photoObjectUrl) {
+    URL.revokeObjectURL(photoObjectUrl);
+  }
+});
+
+resetMetrics();
+setStatus("SYSTEM READY");
+setScanFeedback("Start the camera to begin.",0);
