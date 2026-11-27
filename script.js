@@ -25,6 +25,7 @@ let scanFrames = [];
 let scanStartTime = 0;
 let scanAnimation = null;
 let latestResult = null;
+let latestAppearance = null;
 let chatHistory = [];
 
 /* Add a secure backend URL here only after deploying the backend.
@@ -166,12 +167,12 @@ function drawResults(results) {
       }
 
       drawConnectors(ctx,points,FACEMESH_TESSELATION,{
-        color:"rgba(72,198,239,0.28)",lineWidth:.5
+        color:"rgba(194,167,122,0.22)",lineWidth:.5
       });
 
       if(typeof FACEMESH_CONTOURS!=="undefined") {
         drawConnectors(ctx,points,FACEMESH_CONTOURS,{
-          color:"#48c6ef",lineWidth:1
+          color:"#c2a77a",lineWidth:1
         });
       }
 
@@ -180,6 +181,14 @@ function drawResults(results) {
 
     if(placeholder) placeholder.style.display="none";
     setStatus(scanActive?"SCAN IN PROGRESS":"FACE DETECTED");
+
+    if(currentMode==="photo"&&analysis&&analysis.frontalness<=.18) {
+      latestResult=analysis;
+      latestAppearance=analyzeAppearance(source,points);
+      showFinalReport(analysis,1,latestAppearance);
+      setMetric("reportStatus","Photo analysis completed from one image.");
+      openReport();
+    }
 
   } else {
     resetMetrics();
@@ -428,6 +437,94 @@ function averageLandmarks(frames) {
   return output;
 }
 
+function analyzeAppearance(source,points) {
+  try {
+    const width=source.videoWidth||source.naturalWidth||source.width;
+    const height=source.videoHeight||source.naturalHeight||source.height;
+    if(!width||!height||!points||points.length<353) return null;
+
+    const sampleCanvas=document.createElement("canvas");
+    const sampleCtx=sampleCanvas.getContext("2d",{willReadFrequently:true});
+    sampleCanvas.width=width;
+    sampleCanvas.height=height;
+    sampleCtx.drawImage(source,0,0,width,height);
+
+    // Small cheek patches are used instead of the whole face to reduce hair,
+    // eye and background contamination. This remains a rough photo estimate.
+    const cheekPoints=[points[123],points[352],points[50],points[280]];
+    const patchRadius=Math.max(3,Math.round(width*.008));
+    const rgb=[];
+    const luminance=[];
+    const localDifferences=[];
+
+    for(const point of cheekPoints) {
+      const cx=Math.round(point.x*width);
+      const cy=Math.round(point.y*height);
+      const x=Math.max(0,cx-patchRadius);
+      const y=Math.max(0,cy-patchRadius);
+      const w=Math.min(width-x,patchRadius*2+1);
+      const h=Math.min(height-y,patchRadius*2+1);
+      if(w<2||h<2) continue;
+      const data=sampleCtx.getImageData(x,y,w,h).data;
+      const patch=[];
+      for(let py=0;py<h;py++) {
+        for(let px=0;px<w;px++) {
+          const i=(py*w+px)*4;
+          const r=data[i],g=data[i+1],b=data[i+2];
+          const yValue=.2126*r+.7152*g+.0722*b;
+          if(yValue>28&&yValue<242) {
+            rgb.push([r,g,b]);
+            luminance.push(yValue);
+            patch.push(yValue);
+          }
+        }
+      }
+      for(let py=0;py<h;py++) {
+        for(let px=0;px<w-1;px++) {
+          const a=(py*w+px)*4,b=(py*w+px+1)*4;
+          const la=.2126*data[a]+.7152*data[a+1]+.0722*data[a+2];
+          const lb=.2126*data[b]+.7152*data[b+1]+.0722*data[b+2];
+          localDifferences.push(Math.abs(la-lb));
+        }
+      }
+    }
+
+    if(rgb.length<40) return null;
+    const mean=channel=>rgb.reduce((sum,p)=>sum+p[channel],0)/rgb.length;
+    const red=mean(0),green=mean(1),blue=mean(2);
+    const brightness=average(luminance);
+    const redBlue=red-blue;
+
+    let tone="Mid-range image tone";
+    if(brightness<105) tone="Deeper image tone";
+    else if(brightness>178) tone="Lighter image tone";
+
+    let undertone="Neutral-leaning estimate";
+    if(redBlue>13) undertone="Warm-leaning estimate";
+    else if(redBlue< -10) undertone="Cool-leaning estimate";
+
+    const textureVariation=average(localDifferences);
+    let texture="Moderate image variation";
+    if(textureVariation<5.5) texture="Lower image variation";
+    else if(textureVariation>12) texture="Higher image variation";
+
+    let palette="Navy, forest green, stone, burgundy and soft cream";
+    if(undertone.startsWith("Warm")) palette="Olive, warm navy, terracotta, chocolate and cream";
+    if(undertone.startsWith("Cool")) palette="Charcoal, cool navy, berry, slate and crisp white";
+
+    return {
+      tone,
+      undertone,
+      texture,
+      palette,
+      note:"Experimental estimates from small cheek-image samples. Lighting, white balance, makeup and camera quality can change the result. Texture variation is pixel variation only — not a skin-condition or pore assessment."
+    };
+  } catch(error) {
+    console.warn("Appearance estimate unavailable:",error);
+    return null;
+  }
+}
+
 function finishFinalScan() {
   scanActive=false;
 
@@ -474,7 +571,8 @@ function finishFinalScan() {
   }
 
   latestResult=result;
-  showFinalReport(result,count);
+  latestAppearance=analyzeAppearance(video,points);
+  showFinalReport(result,count,latestAppearance);
 
   setStatus("ANALYSIS COMPLETE");
   setScanFeedback("Scan complete. "+count+" stable frames analysed.",100);
@@ -559,7 +657,7 @@ function getStyleProfile(shape) {
   return profiles[shape]||profiles["Oval-like"];
 }
 
-function showFinalReport(r,frameCount) {
+function showFinalReport(r,frameCount,appearance=null) {
   const shape=estimateFaceShape(r);
   const style=getStyleProfile(shape);
 
@@ -587,6 +685,13 @@ function showFinalReport(r,frameCount) {
 
   setMetric("colourRecommendation",style.colours);
   setMetric("colourReason",style.coloursWhy);
+
+  const appearanceData=appearance||null;
+  setMetric("skinToneEstimate",appearanceData?.tone||"Not available");
+  setMetric("skinUndertoneEstimate",appearanceData?.undertone||"Not available");
+  setMetric("skinTextureEstimate",appearanceData?.texture||"Not available");
+  setMetric("colourPaletteEstimate",appearanceData?.palette||"Use the general colour direction above");
+  setMetric("appearanceNote",appearanceData?.note||"Appearance estimates could not be calculated for this scan. Try even, natural lighting and keep the camera steady.");
 
   let observation="The scan averaged "+frameCount+" stable frames. ";
 
@@ -677,6 +782,66 @@ document.querySelectorAll(".report-tab").forEach(button=>{
   });
 });
 
+function escapeChatHtml(value) {
+  return value.replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+}
+
+function inlineChatMarkdown(value) {
+  return escapeChatHtml(value)
+    .replace(/\\([#*_`|])/g,"$1")
+    .replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>")
+    .replace(/\*(.+?)\*/g,"<em>$1</em>")
+    .replace(/`([^`]+)`/g,"<code>$1</code>");
+}
+
+function renderChatMarkdown(element,markdown) {
+  const lines=String(markdown||"").replace(/\r/g,"").split("\n");
+  const html=[];
+  let inList=false;
+  let listType="";
+  const closeList=()=>{if(inList){html.push(listType==="ol"?"</ol>":"</ul>");inList=false;listType="";}};
+
+  for(let i=0;i<lines.length;i++) {
+    const line=lines[i];
+    const trimmed=line.trim().replace(/\\([#*_`|])/g,"$1");
+    if(!trimmed){closeList();continue;}
+
+    if(i+1<lines.length && /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])) {
+      closeList();
+      const cells=text=>text.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(cell=>cell.trim());
+      const headers=cells(line);
+      html.push("<table><thead><tr>"+headers.map(cell=>"<th>"+inlineChatMarkdown(cell)+"</th>").join("")+"</tr></thead><tbody>");
+      i+=2;
+      while(i<lines.length && lines[i].includes("|")) {
+        const row=cells(lines[i]);
+        html.push("<tr>"+headers.map((_,index)=>"<td>"+inlineChatMarkdown(row[index]||"")+"</td>").join("")+"</tr>");
+        i++;
+      }
+      html.push("</tbody></table>");
+      i--;
+      continue;
+    }
+
+    const heading=trimmed.match(/^(#{1,3})\s+(.+)$/);
+    if(heading){closeList();const level=heading[1].length;html.push(`<h${level+2}>${inlineChatMarkdown(heading[2])}</h${level+2}>`);continue;}
+    if(/^([-*_])\1\1+$/.test(trimmed)){closeList();html.push("<hr>");continue;}
+
+    const bullet=trimmed.match(/^[-*]\s+(.+)$/);
+    const numbered=trimmed.match(/^\d+[.)]\s+(.+)$/);
+    if(bullet||numbered){
+      const nextType=numbered?"ol":"ul";
+      if(!inList||listType!==nextType){closeList();html.push(nextType==="ol"?"<ol>":"<ul>");inList=true;listType=nextType;}
+      html.push("<li>"+inlineChatMarkdown((bullet||numbered)[1])+"</li>");
+      continue;
+    }
+    closeList();
+    html.push("<p>"+inlineChatMarkdown(trimmed)+"</p>");
+  }
+  closeList();
+  element.innerHTML=html.join("");
+  element.classList.add("markdown-content");
+}
+
 function addChatMessage(message,sender) {
   const box=document.createElement("div");
 
@@ -687,8 +852,9 @@ function addChatMessage(message,sender) {
   const heading=document.createElement("strong");
   heading.textContent=sender==="user"?"YOU":"FACEGEOM AI";
 
-  const p=document.createElement("p");
-  p.textContent=message;
+  const p=document.createElement("div");
+  if(sender==="assistant") renderChatMarkdown(p,message);
+  else p.textContent=message;
 
   box.append(heading,p);
 
@@ -712,6 +878,10 @@ function getChatScanContext() {
     grooming:$("groomingRecommendation").textContent,
     glasses:$("glassesRecommendation").textContent,
     clothingColours:$("colourRecommendation").textContent,
+    skinTone:$("skinToneEstimate").textContent,
+    skinUndertone:$("skinUndertoneEstimate").textContent,
+    skinTextureVariation:$("skinTextureEstimate").textContent,
+    colourPalette:$("colourPaletteEstimate").textContent,
     observations:$("finalObservation").textContent
   };
 }
@@ -788,11 +958,14 @@ async function sendChatMessage(message) {
       const chunk=decoder.decode(value,{stream:true});
 
       if(chunk) {
-        streamedReply+=chunk;
-        responseParagraph.textContent=streamedReply;
-
-        const chatBox=$("chatMessages");
-        chatBox.scrollTop=chatBox.scrollHeight;
+        // Reveal small character groups so a fast upstream response still feels progressive.
+        for(let index=0;index<chunk.length;index+=4) {
+          streamedReply+=chunk.slice(index,index+4);
+          responseParagraph.textContent=streamedReply;
+          const chatBox=$("chatMessages");
+          chatBox.scrollTop=chatBox.scrollHeight;
+          await new Promise(resolve=>setTimeout(resolve,12));
+        }
       }
     }
 
@@ -809,6 +982,8 @@ async function sendChatMessage(message) {
       responseParagraph.parentElement?.remove();
       throw new Error("The AI service returned an empty response.");
     }
+
+    renderChatMarkdown(responseParagraph,streamedReply);
 
     chatHistory.push({
       role:"assistant",

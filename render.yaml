@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: facegeom-ai-chat
+    name: facegeom-ai-2-0
     runtime: node
     plan: free
     rootDir: backend
