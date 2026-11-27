@@ -147,25 +147,6 @@
         </div>
       </div>
 
-      <!-- COLOUR PALETTE: MOVED UP FOR QUICK VISIBILITY -->
-      <section class="palette-panel" aria-labelledby="paletteTitle">
-        <div class="palette-heading">
-          <div>
-            <p class="eyebrow">COLOUR RECOMMENDATIONS</p>
-            <h3 id="paletteTitle">Your suggested colour palette</h3>
-          </div>
-          <span class="appearance-tag">EXPERIMENTAL</span>
-        </div>
-
-        <p class="palette-description">A set of clothing colours to try based on the image's approximate colour estimate.</p>
-
-        <strong class="palette-name" id="colourPaletteEstimate">--</strong>
-
-        <div class="palette-swatches" id="paletteSwatches" aria-label="Suggested clothing colour swatches"></div>
-
-        <p class="palette-footnote">Use these as starting points. Compare the colours in natural daylight because camera lighting and white balance can affect the estimate.</p>
-      </section>
-
       <div class="style-board">
         <div class="board-heading"><span>STYLE DIRECTION</span><span>BASED ON ESTIMATED SHAPE</span></div>
         <article class="style-row">
@@ -181,16 +162,16 @@
           <div><small>GLASSES / ACCESSORIES</small><h3 id="glassesRecommendation">--</h3><p id="glassesReason">--</p></div>
         </article>
         <article class="style-row">
+          <div class="style-index">04</div>
           <div><small>CLOTHING COLOUR DIRECTION</small><h3 id="colourRecommendation">--</h3><p id="colourReason">--</p></div>
         </article>
       </div>
 
-      <!-- SKIN APPEARANCE ESTIMATES REMAIN LOWER IN THE REPORT -->
       <section class="appearance-panel" aria-labelledby="appearanceTitle">
         <div class="appearance-heading">
           <div>
             <p class="eyebrow">IMAGE-BASED ESTIMATES</p>
-            <h3 id="appearanceTitle">Skin appearance estimates</h3>
+            <h3 id="appearanceTitle">Colour &amp; skin appearance</h3>
           </div>
           <span class="appearance-tag">EXPERIMENTAL</span>
         </div>
@@ -212,6 +193,13 @@
             <small>TEXTURE VARIATION</small>
             <strong id="skinTextureEstimate">--</strong>
             <p>Pixel-level image variation, not a skin diagnosis.</p>
+          </article>
+
+          <article class="appearance-item palette-item">
+            <small>COLOUR PALETTE DIRECTION</small>
+            <strong id="colourPaletteEstimate">--</strong>
+            <div class="palette-swatches" id="paletteSwatches" aria-label="Suggested clothing colour swatches"></div>
+            <p>Colour suggestions to test in natural daylight.</p>
           </article>
         </div>
 
