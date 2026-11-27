@@ -886,119 +886,143 @@ function getChatScanContext() {
   };
 }
 
+
 async function sendChatMessage(message) {
-  if(!message.trim()) return;
+  if (!message.trim()) return;
 
-  addChatMessage(message,"user");
-  chatHistory.push({role:"user",content:message});
+  addChatMessage(message, "user");
+  chatHistory.push({ role: "user", content: message });
 
-  $("chatInput").value="";
-  $("chatInput").disabled=true;
-  $("chatSend").disabled=true;
+  $("chatInput").value = "";
+  $("chatInput").disabled = true;
+  $("chatSend").disabled = true;
 
-  setMetric("chatStatus","Preparing response...");
+  setMetric("chatStatus", "Preparing response...");
 
-  if(!CHAT_API_URL) {
+  if (!CHAT_API_URL) {
     addChatMessage(
-      "The chat interface is ready, but the AI service is not connected yet. To enable real answers, this project needs a secure backend endpoint. The API key must stay on the backend, never in this website's JavaScript.",
+      "The chat interface is ready, but the AI service is not connected yet. The API key must stay securely on the backend.",
       "assistant"
     );
 
     chatHistory.pop();
-
-    $("chatInput").disabled=false;
-    $("chatSend").disabled=false;
-
-    setMetric("chatStatus","AI service not connected — backend setup required.");
+    $("chatInput").disabled = false;
+    $("chatSend").disabled = false;
+    setMetric("chatStatus", "AI service not connected.");
     return;
   }
 
-  let streamedReply="";
-  let responseParagraph=null;
+  let streamedReply = "";
+  let responseParagraph = null;
 
   try {
-    const response=await fetch(CHAT_API_URL,{
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({
+    const response = await fetch(CHAT_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
         message,
-        context:getChatScanContext(),
-        history:chatHistory.slice(-10)
+        context: getChatScanContext(),
+        history: chatHistory.slice(-10)
       })
     });
 
-    if(!response.ok) {
-      let errorMessage="AI service returned "+response.status;
+    if (!response.ok) {
+      let errorMessage = "AI service returned " + response.status;
 
       try {
-        const errorData=await response.json();
-        if(errorData?.error) errorMessage=errorData.error;
-      } catch {
-        // Keep the HTTP status message if the server did not return JSON.
-      }
+        const errorData = await response.json();
+        if (errorData?.error) errorMessage = errorData.error;
+      } catch {}
 
       throw new Error(errorMessage);
     }
 
-    if(!response.body) {
-      throw new Error("Your browser does not support response streaming.");
-    }
+    responseParagraph = addChatMessage("", "assistant");
 
-    responseParagraph=addChatMessage("","assistant");
+    setMetric("chatStatus", "FACEGEOM AI is typing...");
 
-    const reader=response.body.getReader();
-    const decoder=new TextDecoder();
+    const contentType = response.headers.get("content-type") || "";
 
-    setMetric("chatStatus","FACEGEOM AI is typing...");
+    // Handle traditional JSON responses.
+    if (contentType.includes("application/json")) {
+      const data = await response.json();
 
-    while(true) {
-      const {value,done}=await reader.read();
-      if(done) break;
+      streamedReply =
+        typeof data.reply === "string"
+          ? data.reply
+          : typeof data.message === "string"
+            ? data.message
+            : "";
 
-      const chunk=decoder.decode(value,{stream:true});
+      if (!streamedReply) {
+        throw new Error("The AI service returned an empty response.");
+      }
 
-      if(chunk) {
-        // Reveal small character groups so a fast upstream response still feels progressive.
-        for(let index=0;index<chunk.length;index+=4) {
-          streamedReply+=chunk.slice(index,index+4);
-          responseParagraph.textContent=streamedReply;
-          const chatBox=$("chatMessages");
-          chatBox.scrollTop=chatBox.scrollHeight;
-          await new Promise(resolve=>setTimeout(resolve,12));
+      // Display JSON replies with a visible typing effect.
+      for (let index = 0; index < streamedReply.length; index += 4) {
+        responseParagraph.textContent = streamedReply.slice(0, index + 4);
+
+        const chatBox = $("chatMessages");
+        chatBox.scrollTop = chatBox.scrollHeight;
+
+        await new Promise(resolve => setTimeout(resolve, 12));
+      }
+
+    } else {
+      // Handle progressive plain-text streaming.
+      if (!response.body) {
+        throw new Error("Your browser does not support response streaming.");
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value, { stream: true });
+
+        if (chunk) {
+          streamedReply += chunk;
+          responseParagraph.textContent = streamedReply;
+
+          const chatBox = $("chatMessages");
+          chatBox.scrollTop = chatBox.scrollHeight;
         }
       }
+
+      streamedReply += decoder.decode();
     }
 
-    const finalChunk=decoder.decode();
+    streamedReply = streamedReply.trim();
 
-    if(finalChunk) {
-      streamedReply+=finalChunk;
-      responseParagraph.textContent=streamedReply;
-    }
-
-    streamedReply=streamedReply.trim();
-
-    if(!streamedReply) {
+    if (!streamedReply) {
       responseParagraph.parentElement?.remove();
       throw new Error("The AI service returned an empty response.");
     }
 
-    renderChatMarkdown(responseParagraph,streamedReply);
+    // Render formatted Markdown after receiving the complete answer.
+    renderChatMarkdown(responseParagraph, streamedReply);
 
     chatHistory.push({
-      role:"assistant",
-      content:streamedReply
+      role: "assistant",
+      content: streamedReply
     });
 
-    setMetric("chatStatus","AI assistant connected.");
+    setMetric("chatStatus", "AI assistant connected.");
 
-  } catch(err) {
-    console.error("Chatbot error:",err);
+  } catch (err) {
+    console.error("Chatbot error:", err);
 
-    if(streamedReply.trim()) {
+    if (responseParagraph && !streamedReply.trim()) {
+      responseParagraph.parentElement?.remove();
+    }
+
+    if (streamedReply.trim()) {
       chatHistory.push({
-        role:"assistant",
-        content:streamedReply.trim()
+        role: "assistant",
+        content: streamedReply.trim()
       });
 
       addChatMessage(
@@ -1007,43 +1031,48 @@ async function sendChatMessage(message) {
       );
     } else {
       addChatMessage(
-        err.message==="Failed to fetch"
+        err.message === "Failed to fetch"
           ? "I couldn't connect to the AI service. Please try again later."
-          : "I couldn't complete that response: "+err.message,
+          : "I couldn't complete that response: " + err.message,
         "assistant"
       );
     }
 
-    setMetric("chatStatus","Connection error.");
+    setMetric("chatStatus", "Connection error.");
 
   } finally {
-    $("chatInput").disabled=false;
-    $("chatSend").disabled=false;
+    $("chatInput").disabled = false;
+    $("chatSend").disabled = false;
     $("chatInput").focus();
   }
 }
 
-$("chatForm")?.addEventListener("submit",e=>{
+$("chatForm")?.addEventListener("submit", e => {
   e.preventDefault();
 
-  const msg=$("chatInput").value.trim();
+  const msg = $("chatInput").value.trim();
 
-  if(msg) sendChatMessage(msg);
+  if (msg) sendChatMessage(msg);
 });
 
-document.querySelectorAll(".chat-prompt").forEach(button=>{
-  button.addEventListener("click",()=>{
+document.querySelectorAll(".chat-prompt").forEach(button => {
+  button.addEventListener("click", () => {
     sendChatMessage(button.textContent.trim());
   });
 });
 
-window.addEventListener("beforeunload",()=>{
+window.addEventListener("beforeunload", () => {
   stopCamera();
 
-  if(photoObjectUrl) {
+  if (photoObjectUrl) {
     URL.revokeObjectURL(photoObjectUrl);
   }
 });
+
+resetMetrics();
+setStatus("SYSTEM READY");
+setScanFeedback("Start the camera to begin.", 0);
+
 
 resetMetrics();
 setStatus("SYSTEM READY");
