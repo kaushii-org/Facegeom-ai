@@ -37,9 +37,7 @@ body {
   min-height: 100vh;
 }
 
-/* =========================================
-   HEADER
-========================================= */
+/* HEADER */
 
 header {
   min-height: 75px;
@@ -74,9 +72,7 @@ main {
   margin: auto;
 }
 
-/* =========================================
-   INTRO
-========================================= */
+/* INTRO */
 
 .intro {
   padding: 65px 0 35px;
@@ -104,9 +100,7 @@ main {
   font-size: 14px;
 }
 
-/* =========================================
-   MAIN WORKSPACE
-========================================= */
+/* MAIN WORKSPACE */
 
 .workspace {
   display: grid;
@@ -140,9 +134,7 @@ main {
   color: var(--cyan);
 }
 
-/* =========================================
-   CAMERA
-========================================= */
+/* CAMERA */
 
 .camera-area {
   position: relative;
@@ -201,9 +193,7 @@ main {
   font-size: 11px;
 }
 
-/* =========================================
-   BUTTONS
-========================================= */
+/* BUTTONS */
 
 .controls {
   display: flex;
@@ -260,9 +250,7 @@ main {
   border-color: var(--cyan-bright);
 }
 
-/* =========================================
-   SCAN PROGRESS
-========================================= */
+/* SCAN PROGRESS */
 
 .scan-feedback {
   margin-top: 17px;
@@ -301,9 +289,7 @@ main {
   transition: width .15s linear;
 }
 
-/* =========================================
-   METRICS
-========================================= */
+/* METRICS */
 
 .metric {
   padding: 12px 0;
@@ -334,9 +320,7 @@ main {
   margin-top: 4px;
 }
 
-/* =========================================
-   ANALYSIS SECTION
-========================================= */
+/* ANALYSIS SECTION */
 
 .analysis-section {
   padding: 65px 0 20px;
@@ -449,9 +433,7 @@ main {
   border-radius: 3px;
 }
 
-/* =========================================
-   MATHEMATICS SECTION
-========================================= */
+/* MATHEMATICS SECTION */
 
 .math-section {
   padding: 75px 0 60px;
@@ -487,9 +469,7 @@ main {
   font-size: 11px;
 }
 
-/* =========================================
-   FOOTER
-========================================= */
+/* FOOTER */
 
 footer {
   text-align: center;
@@ -506,9 +486,7 @@ footer small {
   letter-spacing: 0;
 }
 
-/* =========================================
-   FINAL REPORT OVERLAY
-========================================= */
+/* REPORT OVERLAY */
 
 .final-report {
   display: none;
@@ -546,14 +524,8 @@ footer small {
 }
 
 @keyframes riseIn {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .report-topbar {
@@ -590,9 +562,7 @@ footer small {
   color: #101923;
 }
 
-/* =========================================
-   REPORT TABS
-========================================= */
+/* REPORT TABS */
 
 .report-tabs {
   display: flex;
@@ -626,9 +596,7 @@ footer small {
   display: block;
 }
 
-/* =========================================
-   REPORT HERO
-========================================= */
+/* REPORT HERO */
 
 .result-hero {
   display: flex;
@@ -665,9 +633,7 @@ footer small {
   background: radial-gradient(circle, #24394c 0%, #172332 70%);
 }
 
-/* =========================================
-   PRIMARY RESULT
-========================================= */
+/* PRIMARY RESULT */
 
 .result-primary {
   display: flex;
@@ -715,9 +681,7 @@ footer small {
   color: var(--text);
 }
 
-/* =========================================
-   STYLE RECOMMENDATIONS
-========================================= */
+/* STYLE RECOMMENDATIONS */
 
 .style-board {
   border: 1px solid var(--line);
@@ -782,79 +746,7 @@ footer small {
   line-height: 1.6;
 }
 
-/* =========================================
-   REPORT DETAIL CARDS
-========================================= */
-
-.report-bottom-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 13px;
-  margin-top: 14px;
-}
-
-.compact-panel {
-  padding: 17px;
-  background: var(--panel2);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-}
-
-.mini-stat {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line-soft);
-  font-size: 11px;
-}
-
-.mini-stat:last-child {
-  border: 0;
-}
-
-.mini-stat span {
-  color: var(--muted);
-}
-
-.mini-stat strong {
-  color: var(--cyan);
-  font-weight: 600;
-}
-
-.observation-panel p {
-  font-size: 11px;
-  line-height: 1.7;
-  color: var(--soft);
-}
-
-.observation-panel .small-note {
-  font-size: 9px;
-  color: var(--subtle);
-  margin-top: 12px;
-}
-
-.report-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 16px;
-}
-
-.report-rescan {
-  min-width: 150px;
-}
-
-.report-note {
-  font-size: 9px;
-  line-height: 1.7;
-  color: var(--subtle);
-  margin-top: 13px;
-}
-
-/* =========================================
-   APPEARANCE ANALYSIS
-   More visible without overwhelming report
-========================================= */
+/* APPEARANCE ANALYSIS */
 
 .appearance-panel {
   margin-top: 17px;
@@ -950,6 +842,44 @@ footer small {
   line-height: 1.7;
 }
 
+/* NEW COLOUR SWATCHES */
+
+.palette-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 13px;
+  min-height: 34px;
+}
+
+.palette-swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid rgba(232, 237, 245, .55);
+  box-shadow: 0 0 0 2px rgba(8, 14, 22, .45);
+  position: relative;
+  flex: 0 0 34px;
+}
+
+.palette-swatch::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid rgba(0, 0, 0, .12);
+}
+
+.texture-item {
+  border-color: #49647e;
+  background: #1b2938;
+}
+
+.texture-item strong {
+  color: var(--cyan-bright);
+  font-size: 15px;
+}
+
 .appearance-note {
   font-size: 9px;
   line-height: 1.7;
@@ -959,9 +889,74 @@ footer small {
   border-top: 1px solid var(--line);
 }
 
-/* =========================================
-   CHATBOT
-========================================= */
+/* REPORT DETAIL CARDS */
+
+.report-bottom-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 13px;
+  margin-top: 14px;
+}
+
+.compact-panel {
+  padding: 17px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.mini-stat {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 11px;
+}
+
+.mini-stat:last-child {
+  border: 0;
+}
+
+.mini-stat span {
+  color: var(--muted);
+}
+
+.mini-stat strong {
+  color: var(--cyan);
+  font-weight: 600;
+}
+
+.observation-panel p {
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--soft);
+}
+
+.observation-panel .small-note {
+  font-size: 9px;
+  color: var(--subtle);
+  margin-top: 12px;
+}
+
+.report-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.report-rescan {
+  min-width: 150px;
+}
+
+.report-note {
+  font-size: 9px;
+  line-height: 1.7;
+  color: var(--subtle);
+  margin-top: 13px;
+}
+
+/* CHATBOT */
 
 .chat-heading {
   padding: 8px 0 15px;
@@ -1110,9 +1105,7 @@ footer small {
   margin-top: 9px;
 }
 
-/* =========================================
-   CHAT MARKDOWN
-========================================= */
+/* CHAT MARKDOWN */
 
 .markdown-content p {
   margin: 0 0 9px;
@@ -1192,9 +1185,7 @@ footer small {
   margin: 12px 0;
 }
 
-/* =========================================
-   SCROLLBARS
-========================================= */
+/* SCROLLBARS */
 
 .report-modal::-webkit-scrollbar,
 .chat-messages::-webkit-scrollbar {
@@ -1218,9 +1209,7 @@ footer small {
   background: #6687a5;
 }
 
-/* =========================================
-   RESPONSIVE DESIGN
-========================================= */
+/* RESPONSIVE DESIGN */
 
 @media (max-width: 850px) {
   .workspace {
@@ -1326,11 +1315,15 @@ footer small {
   .appearance-item {
     padding: 12px;
   }
+
+  .palette-swatch {
+    width: 30px;
+    height: 30px;
+    flex-basis: 30px;
+  }
 }
 
-/* =========================================
-   ACCESSIBILITY & MOTION
-========================================= */
+/* ACCESSIBILITY & MOTION */
 
 button:focus-visible,
 input:focus-visible,
